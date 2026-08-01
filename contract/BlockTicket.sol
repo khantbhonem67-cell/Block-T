@@ -4,9 +4,7 @@ pragma solidity ^0.8.27;
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 
-// ==========================
-// Chainlink Price Feed Interface (Oracle Topic)
-// ==========================
+// Chainlink price feed interface — used to display live ETH/USD on the dashboard
 interface AggregatorV3Interface {
     function latestRoundData()
         external
@@ -28,7 +26,6 @@ contract BlockTicket is ERC721, Ownable {
     uint256 public nextEventId = 1;
     uint256 public nextTicketId = 1;
 
-    // Chainlink Sepolia ETH/USD Price Feed Address
     AggregatorV3Interface internal priceFeed;
 
     // ==========================
@@ -41,9 +38,9 @@ contract BlockTicket is ERC721, Ownable {
         uint256 eventDate;
         uint256 ticketPrice;
         uint256 capacity;
-        uint256 ticketsSold;        // Track total sold tickets
-        uint256 ticketsCheckedIn;   // Track total checked-in attendees
-        address host;               // Whoever created this event — controls only this event
+        uint256 ticketsSold;
+        uint256 ticketsCheckedIn;
+        address host;      
         bool active;
     }
 
@@ -58,15 +55,15 @@ contract BlockTicket is ERC721, Ownable {
     // ==========================
     mapping(uint256 => EventInfo) public events;
     mapping(uint256 => Ticket) public tickets;
-    
-    // Tracks total withdrawn amount for each event (allows multiple withdrawals)
+
+    // How much of each event's revenue has already been withdrawn (supports partial/repeat withdrawals)
     mapping(uint256 => uint256) public totalWithdrawn;
 
-    // Global organizers, granted by owner or organizers — platform-wide authority (Same level as owner)
+    // Global organizers — platform-wide authority, same tier as the owner (except for money)
     mapping(address => bool) public organizers;
     address[] private organizerList;
 
-    // PER-EVENT organizers - added by event host
+    // Per-event organizers — added by that event's host, scoped to that event only
     mapping(uint256 => mapping(address => bool)) public eventOrganizers;
     mapping(uint256 => address[]) private eventOrganizerList;
 
@@ -86,7 +83,7 @@ contract BlockTicket is ERC721, Ownable {
     // Constructor
     // ==========================
     constructor() ERC721("Block Ticket", "BTK") Ownable(msg.sender) {
-        // Chainlink ETH/USD Price Feed on Sepolia Testnet
+        // Chainlink ETH/USD price feed on Sepolia
         priceFeed = AggregatorV3Interface(0x694AA1769357215DE4FAC081bf1f309aDC325306);
     }
 
@@ -103,7 +100,9 @@ contract BlockTicket is ERC721, Ownable {
         _;
     }
 
-    // Allowed if: you are this specific event's host, OR a global organizer, OR the owner, OR an event organizer
+    // Allowed for: this event's host, a global organizer, the owner, or an
+    // organizer this specific host added. Used for day-to-day event control
+    // (activate/deactivate, check-in) — not for money.
     modifier onlyEventAuthority(uint256 eventId) {
         require(
             msg.sender == events[eventId].host ||
@@ -115,7 +114,19 @@ contract BlockTicket is ERC721, Ownable {
         _;
     }
 
-    // Allowed if: you are the owner or a global organizer (Same level authority)
+    // Stricter than onlyEventAuthority — deliberately excludes per-event
+    // organizers. Door staff added just to scan tickets should never be able
+    // to withdraw that event's funds.
+    modifier onlyEventFinancialAuthority(uint256 eventId) {
+        require(
+            msg.sender == events[eventId].host ||
+            organizers[msg.sender] ||
+            msg.sender == owner(),
+            "Not authorized to withdraw for this event"
+        );
+        _;
+    }
+
     modifier onlyAdminOrOrganizer() {
         require(
             msg.sender == owner() || organizers[msg.sender],
@@ -124,7 +135,6 @@ contract BlockTicket is ERC721, Ownable {
         _;
     }
 
-    // Allowed if: you are the host of this specific event
     modifier onlyEventHost(uint256 eventId) {
         require(
             msg.sender == events[eventId].host,
@@ -134,16 +144,15 @@ contract BlockTicket is ERC721, Ownable {
     }
 
     // ==========================
-    // Chainlink Oracle (Course Topic)
+    // Chainlink Oracle
     // ==========================
-    /// @notice Fetches live ETH/USD price from Chainlink Oracle
     function getLatestEthPrice() public view returns (uint256) {
         (, int256 price, , , ) = priceFeed.latestRoundData();
-        return uint256(price * 1e10); // Returns ETH price in 18 decimals
+        return uint256(price * 1e10);
     }
 
     // ==========================
-    // Global Organizer Management (Owner or Global Organizer authority)
+    // Global Organizer Management
     // ==========================
     function addOrganizer(address _organizer) public onlyAdminOrOrganizer {
         if (!organizers[_organizer]) {
@@ -166,41 +175,37 @@ contract BlockTicket is ERC721, Ownable {
         emit OrganizerRemoved(_organizer);
     }
 
-    /// @notice Returns list of all global organizers for the admin dashboard
     function getOrganizers() public view returns (address[] memory) {
         return organizerList;
     }
 
     // ==========================
-    // PER-EVENT Organizer Management (Event Host only)
+    // Per-Event Organizer Management (host only)
     // ==========================
-    /// @notice Add an organizer to a specific event (only event host can do this)
-    function addEventOrganizer(uint256 eventId, address _organizer) 
-        public 
+    function addEventOrganizer(uint256 eventId, address _organizer)
+        public
         eventExists(eventId)
         onlyEventHost(eventId)
     {
         require(_organizer != address(0), "Invalid address");
         require(!eventOrganizers[eventId][_organizer], "Already an event organizer");
-        
+
         eventOrganizers[eventId][_organizer] = true;
         eventOrganizerList[eventId].push(_organizer);
-        
+
         emit EventOrganizerAdded(eventId, _organizer);
     }
 
-    /// @notice Remove an organizer from a specific event (only event host can do this)
-    function removeEventOrganizer(uint256 eventId, address _organizer) 
-        public 
+    function removeEventOrganizer(uint256 eventId, address _organizer)
+        public
         eventExists(eventId)
         onlyEventHost(eventId)
     {
         require(eventOrganizers[eventId][_organizer], "Not an event organizer");
         require(_organizer != events[eventId].host, "Cannot remove event host");
-        
+
         eventOrganizers[eventId][_organizer] = false;
-        
-        // Remove from list
+
         address[] storage list = eventOrganizerList[eventId];
         for (uint256 i = 0; i < list.length; i++) {
             if (list[i] == _organizer) {
@@ -209,25 +214,23 @@ contract BlockTicket is ERC721, Ownable {
                 break;
             }
         }
-        
+
         emit EventOrganizerRemoved(eventId, _organizer);
     }
 
-    /// @notice Get all organizers for a specific event
-    function getEventOrganizers(uint256 eventId) 
-        public 
-        view 
-        eventExists(eventId) 
-        returns (address[] memory) 
+    function getEventOrganizers(uint256 eventId)
+        public
+        view
+        eventExists(eventId)
+        returns (address[] memory)
     {
         return eventOrganizerList[eventId];
     }
 
-    /// @notice Check if an address is an organizer for a specific event
-    function isEventOrganizer(uint256 eventId, address _address) 
-        public 
-        view 
-        returns (bool) 
+    function isEventOrganizer(uint256 eventId, address _address)
+        public
+        view
+        returns (bool)
     {
         return eventOrganizers[eventId][_address];
     }
@@ -235,6 +238,9 @@ contract BlockTicket is ERC721, Ownable {
     // ==========================
     // Event Creation & Ticket Minting
     // ==========================
+
+    // Anyone can create an event — the creator becomes that event's host,
+    // with control over only this event (not the whole platform).
     function createEvent(
         string memory _eventName,
         string memory _location,
@@ -389,38 +395,33 @@ contract BlockTicket is ERC721, Ownable {
         events[eventId].active = true;
     }
 
-    /// @notice Allows the event host, global organizers, or owner to withdraw available revenue (multiple times)
+    // Host, global organizer, or owner only — per-event (door staff) organizers
+    // are excluded on purpose, so scanning tickets never implies access to funds.
     function withdrawEventRevenue(uint256 eventId)
         public
         eventExists(eventId)
-        onlyEventAuthority(eventId)
+        onlyEventFinancialAuthority(eventId)
     {
         EventInfo storage currentEvent = events[eventId];
-        
-        // Calculate current total revenue
+
         uint256 currentRevenue = currentEvent.ticketsSold * currentEvent.ticketPrice;
-        
-        // Calculate available revenue (total - already withdrawn)
         uint256 availableRevenue = currentRevenue - totalWithdrawn[eventId];
-        
+
         require(availableRevenue > 0, "No revenue available to withdraw");
 
-        // Update total withdrawn
         totalWithdrawn[eventId] = currentRevenue;
 
-        // Send the available revenue
         (bool success, ) = payable(msg.sender).call{value: availableRevenue}("");
         require(success, "Transfer failed");
 
         emit RevenueWithdrawn(eventId, msg.sender, availableRevenue);
     }
 
-    /// @notice Returns available revenue that can be withdrawn for an event
-    function getAvailableRevenue(uint256 eventId) 
-        public 
-        view 
-        eventExists(eventId) 
-        returns (uint256) 
+    function getAvailableRevenue(uint256 eventId)
+        public
+        view
+        eventExists(eventId)
+        returns (uint256)
     {
         EventInfo storage currentEvent = events[eventId];
         uint256 currentRevenue = currentEvent.ticketsSold * currentEvent.ticketPrice;

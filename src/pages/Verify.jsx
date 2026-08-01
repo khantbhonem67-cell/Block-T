@@ -194,7 +194,7 @@ function Verify() {
         }
       } catch (error) {
         console.error("Event data fetch error:", error);
-        // Fallback to direct mapping reads
+       
         try {
           sold = await contract.events(Number(checkInEventId)).then(e => e.ticketsSold);
         } catch (error) {

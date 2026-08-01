@@ -15,13 +15,13 @@ function App() {
       setRefreshKey((prev) => prev + 1);
     };
 
-    // 1. Listen directly to MetaMask / Web3 provider changes (Connect, Disconnect, Account Switch)
+    
     if (window.ethereum) {
       window.ethereum.on("accountsChanged", triggerRefresh);
       window.ethereum.on("chainChanged", triggerRefresh);
     }
 
-    // 2. Listen to custom app triggers (transactions, button actions, etc.)
+  
     window.addEventListener("app-data-changed", triggerRefresh);
     window.addEventListener("walletConnected", triggerRefresh);
 
@@ -42,7 +42,7 @@ function App() {
         <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
         <NetworkBanner />
 
-        {/* Dynamic Active Page View (key prop forces instant component re-mount & data fetch) */}
+     
         <main className="py-8">
           {activeTab === "home" && <Home key={refreshKey} />}
           {activeTab === "tickets" && <Tickets key={refreshKey} />}

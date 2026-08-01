@@ -1,7 +1,7 @@
 import { ethers } from "ethers";
 import abi from "./abi.json";
 
-const CONTRACT_ADDRESS = "0xb617b19E5103228330DD7db8defF83caEECbD205";
+const CONTRACT_ADDRESS = "0x0f0907A240d059C44C574F3f604e752ac14860EE";
 export const SEPOLIA_CHAIN_ID = "0xaa36a7"; // 11155111 in hex
 
 export async function getContract() {
@@ -28,7 +28,7 @@ export async function getContract() {
     return contract;
 }
 
-// 🔑 NEW: Forces MetaMask to open the account picker popup when connecting
+
 export async function connectWalletWithPrompt() {
     if (!window.ethereum) {
         alert("Please install MetaMask");

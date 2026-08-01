@@ -1,6 +1,15 @@
 import { MapPin, Coins, Users, Activity, Calendar } from "lucide-react";
 
 function EventCard({ event, onBuy }) {
+  const formatDate = (timestamp) => {
+    if (!timestamp) return "TBD";
+    return new Date(timestamp * 1000).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+  };
+
   return (
     <div className="bg-slate-900 border border-slate-700 rounded-2xl p-7 transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_0_20px_rgba(6,182,212,0.25)] hover:border-cyan-500/50 flex flex-col justify-between">
 
@@ -9,9 +18,10 @@ function EventCard({ event, onBuy }) {
       </h2>
 
       <div className="space-y-3 text-slate-300">
-        {/* NEW: Date Display */}
+        
         <p className="flex items-center text-slate-300">
-          <Calendar className="w-5 h-5 mr-3 text-cyan-400" /> {event.date}
+          <Calendar className="w-5 h-5 mr-3 text-cyan-400" /> 
+          {formatDate(event.date)}
         </p>
         
         <p className="flex items-center">
